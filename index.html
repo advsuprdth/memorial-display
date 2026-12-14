@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Digital Memorial Display - TABITHA UKRIDA</title>
+<link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@700&family=Noto+Serif+SC:wght@700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #d9cbe3; }
+  #panggung { position: absolute; left: 50%; top: 50%; }
+  #kaki { position: absolute; left: 0; right: 0; bottom: 0; background: #510d75; }
+  #latar { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  #isi { position: absolute; left: 0; top: 0; -webkit-transition: opacity .8s; transition: opacity .8s; }
+  .sel { position: absolute; display: flex; align-items: center; justify-content: center; overflow: hidden;
+         color: #520c76; font-family: Alegreya, 'Noto Serif SC', Georgia, serif;
+         font-variant-numeric: lining-nums; font-feature-settings: 'lnum'; font-weight: 700; line-height: 1.05; }
+  .sel span { white-space: nowrap; }
+  .sel.nama { justify-content: flex-start; }
+  .sel.dua span { white-space: pre-line; word-break: break-word; }
+</style>
+</head>
+<body>
+<div id="kaki"></div>
+<div id="panggung"><img id="latar" alt=""><div id="isi"></div></div>
+
+<script>
+  // JavaScript gaya lama agar jalan di webOS 4.0
+  // ISI DENGAN ALAMAT /exec DARI DEPLOYMENT GAS (yang berakhiran /exec)
+  var URL_GAS = 'https://script.google.com/macros/s/AKfycbzJAEisDxvjIunFn-Ps4_wosruTO-jXZJ8dsZBXz6txrM2OenCL85GV-CP7VB0gdY6DTw/exec';
+
+  // Parameter alamat: ?orientation=portrait|landscape  &rotate=90|-90
+  function param(nama) {
+    var bagian = window.location.search.replace(/^\?/, '').split('&');
+    for (var i = 0; i < bagian.length; i++) {
+      var kv = bagian[i].split('=');
+      if (decodeURIComponent(kv[0]) === nama) return decodeURIComponent(kv[1] || '');
+    }
+    return '';
+  }
+  var MODE = param('orientation') === 'portrait' ? 'potret' : 'lanskap';
+  var PUTAR = param('rotate') === '90' ? 90 : (param('rotate') === '-90' ? -90 : 0);
+
+  // Koordinat mengikuti desain: posisi atas tiap baris, lalu [kiri, lebar] tiap kolom
+  var TATA = {
+    lanskap: { w: 1920, h: 1080, tinggi: 109, huruf: 48,
+      baris: [219, 354, 488, 622, 757, 891],
+      kolom: { nama: [618, 660], usia: [1296, 150], ruang: [1452, 234], lantai: [1692, 134] } },
+    potret: { w: 1080, h: 1920, tinggi: 111, huruf: 46,
+      baris: [356, 492, 628, 763, 899, 1034, 1170, 1305, 1441, 1576],
+      kolom: { nama: [78, 488], usia: [578, 136], ruang: [722, 186], lantai: [916, 92] } }
+  }[MODE];
+
+  var panggung = document.getElementById('panggung');
+  var isi = document.getElementById('isi');
+  var daftar = [], tanda = '', halaman = 0;
+
+  function skala() {
+    var w = window.innerWidth, h = window.innerHeight;
+    var s = PUTAR ? Math.min(w / TATA.h, h / TATA.w) : Math.min(w / TATA.w, h / TATA.h);
+    var t = 'translate(-50%,-50%) rotate(' + PUTAR + 'deg) scale(' + s + ')';
+    panggung.style.width = TATA.w + 'px';
+    panggung.style.height = TATA.h + 'px';
+    panggung.style.webkitTransform = t;
+    panggung.style.transform = t;
+    // Lanskap rapat ke kiri: sisa ruang di kanan sewarna dengan latar
+    panggung.style.left = (MODE === 'lanskap' && !PUTAR) ? (TATA.w * s / 2) + 'px' : '50%';
+    // Potret: pita ungu bawah diteruskan sampai tepi layar
+    document.getElementById('kaki').style.height =
+      (MODE === 'potret' && !PUTAR) ? ((h - TATA.h * s) / 2 + 184 * s) + 'px' : '0';
+  }
+
+  // Ukuran huruf seragam; nama panjang turun ke baris kedua, mengecil hanya jika tetap tidak muat
+  function paskan(sel, teks, bolehDua) {
+    var ukuran = TATA.huruf;
+    sel.style.fontSize = ukuran + 'px';
+    function lewat() { return teks.offsetWidth > sel.clientWidth || teks.offsetHeight > sel.clientHeight; }
+    if (lewat() && bolehDua) {
+      sel.className += ' dua';
+      teks.textContent = teks.textContent.replace(/\s+\(/, '\n(');
+    }
+    while (lewat() && ukuran > 22) sel.style.fontSize = (--ukuran) + 'px';
+  }
+
+  function gambar() {
+    var n = TATA.baris.length;
+    var total = Math.max(1, Math.ceil(daftar.length / n));
+    if (halaman >= total) halaman = 0;
+    isi.innerHTML = '';
+    daftar.slice(halaman * n, halaman * n + n).forEach(function (d, i) {
+      Object.keys(TATA.kolom).forEach(function (k) {
+        var sel = document.createElement('div');
+        var teks = document.createElement('span');
+        sel.className = 'sel ' + k;
+        sel.style.left = TATA.kolom[k][0] + 'px';
+        sel.style.width = TATA.kolom[k][1] + 'px';
+        sel.style.top = TATA.baris[i] + 'px';
+        sel.style.height = TATA.tinggi + 'px';
+        teks.textContent = d[k];
+        sel.appendChild(teks);
+        isi.appendChild(sel);
+        paskan(sel, teks, k === 'nama');
+      });
+    });
+  }
+
+  function fadeGambar() {
+    isi.style.opacity = 0;
+    setTimeout(function () { gambar(); isi.style.opacity = 1; }, 800);
+  }
+
+  // Ambil data dari GAS lewat JSONP (<script>), tanpa masalah lintas domain
+  var urutan = 0;
+  function ambilJsonp(sukses) {
+    var nama = 'cb' + (++urutan) + '_' + new Date().getTime();
+    var s = document.createElement('script');
+    var selesai = false;
+    function bersih() {
+      try { delete window[nama]; } catch (e) { window[nama] = undefined; }
+      if (s.parentNode) s.parentNode.removeChild(s);
+    }
+    window[nama] = function (hasil) {
+      if (selesai) return;
+      selesai = true; bersih(); sukses(hasil);
+    };
+    // Gagal / lambat: data terakhir tetap dipakai, coba lagi di putaran berikutnya
+    s.onerror = function () { selesai = true; bersih(); };
+    setTimeout(function () { if (!selesai) { selesai = true; bersih(); } }, 30000);
+    s.src = URL_GAS + '?format=json&callback=' + nama + '&_=' + new Date().getTime();
+    document.head.appendChild(s);
+  }
+
+  function muatData() {
+    ambilJsonp(function (hasil) {
+      if (!hasil || !hasil.daftar) return;
+      var baru = JSON.stringify(hasil.daftar);
+      if (baru === tanda) return;
+      tanda = baru;
+      daftar = hasil.daftar;
+      halaman = 0;
+      fadeGambar();
+    });
+  }
+
+  skala();
+  window.addEventListener('resize', skala);
+  document.getElementById('latar').src = 'memorial_bg_' + MODE + '.jpg';
+  muatData();
+  setInterval(muatData, 60000);
+  setInterval(function () {
+    if (daftar.length > TATA.baris.length) { halaman++; fadeGambar(); }
+  }, 10000);
+  // Ukur ulang setelah font selesai dimuat
+  if (document.fonts) document.fonts.ready.then(gambar);
+  setTimeout(gambar, 3000);
+</script>
+</body>
+</html>
