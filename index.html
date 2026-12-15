@@ -9,7 +9,8 @@
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #d9cbe3; }
   #panggung { position: absolute; left: 50%; top: 50%; }
   #kaki { position: absolute; left: 0; right: 0; bottom: 0; background: #510d75; }
-  #latar { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  .latar { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0;
+           -webkit-transition: opacity .8s; transition: opacity .8s; }
   #isi { position: absolute; left: 0; top: 0; -webkit-transition: opacity .8s; transition: opacity .8s; }
   .sel { position: absolute; display: flex; align-items: center; justify-content: center; overflow: hidden;
          color: #520c76; font-family: Alegreya, 'Noto Serif SC', Georgia, serif;
@@ -21,14 +22,14 @@
 </head>
 <body>
 <div id="kaki"></div>
-<div id="panggung"><img id="latar" alt=""><div id="isi"></div></div>
+<div id="panggung"><img id="latar-duka" class="latar" alt=""><img id="latar-kremasi" class="latar" alt=""><div id="isi"></div></div>
 
 <script>
-  // JavaScript gaya lama agar jalan di webOS 4.0
+  // JavaScript gaya lama agar jalan di webOS 4.0 (Chromium 53): var/function, tanpa arrow function, let/const
   // ISI DENGAN ALAMAT /exec DARI DEPLOYMENT GAS (yang berakhiran /exec)
   var URL_GAS = 'https://script.google.com/macros/s/AKfycbzJAEisDxvjIunFn-Ps4_wosruTO-jXZJ8dsZBXz6txrM2OenCL85GV-CP7VB0gdY6DTw/exec';
 
-  // Parameter alamat: ?orientation=portrait|landscape  &rotate=90|-90
+  // Parameter alamat: ?orientation=portrait|landscape  &rotate=90|-90  &screen=kremasi (TV 8: hanya Kremasi)
   function param(nama) {
     var bagian = window.location.search.replace(/^\?/, '').split('&');
     for (var i = 0; i < bagian.length; i++) {
@@ -39,6 +40,7 @@
   }
   var MODE = param('orientation') === 'portrait' ? 'potret' : 'lanskap';
   var PUTAR = param('rotate') === '90' ? 90 : (param('rotate') === '-90' ? -90 : 0);
+  var KREMASI_SAJA = param('screen') === 'kremasi';
 
   // Koordinat mengikuti desain: posisi atas tiap baris, lalu [kiri, lebar] tiap kolom
   var TATA = {
@@ -50,9 +52,29 @@
       kolom: { nama: [78, 488], usia: [578, 136], ruang: [722, 186], lantai: [916, 92] } }
   }[MODE];
 
+  // Desain Kremasi. Potret: kisi kolom sama dengan Ruang Duka (usia -> jam), posisi baris diukur dari gambar.
+  // Lanskap: kolom nama lebih lebar. 'tanggal' = tulisan tanggal hari ini:
+  //   potret di bawah judul JADWAL KREMASI (ungu tua); lanskap di bawah tulisan KREMASI di panel kiri (putih)
+  var TATA_K = {
+    lanskap: { w: 1920, h: 1080, tinggi: 109, huruf: 48,
+      baris: [219, 354, 488, 622, 757, 891],
+      kolom: { nama: [619, 680], jam: [1322, 168], ruang: [1499, 190], lantai: [1698, 128] },
+      tanggal: { left: 82, top: 464, width: 418, height: 56, huruf: 40, warna: '#ffffff', rata: 'flex-start' } },
+    potret: { w: 1080, h: 1920, tinggi: 110, huruf: 46,
+      baris: [354, 491, 627, 762, 899, 1035, 1171, 1307, 1443, 1580],
+      kolom: { nama: [78, 488], jam: [580, 132], ruang: [722, 186], lantai: [916, 92] },
+      tanggal: { left: 0, top: 128, width: 1080, height: 70, huruf: 44, warna: '#520c76', rata: 'center' } }
+  }[MODE];
+
   var panggung = document.getElementById('panggung');
   var isi = document.getElementById('isi');
-  var daftar = [], tanda = '', halaman = 0;
+  var latarDuka = document.getElementById('latar-duka');
+  var latarKremasi = document.getElementById('latar-kremasi');
+
+  var daftar = [];                                   // Ruang Duka
+  var kremasi = { tanggal: '', label: '', daftar: [] };   // Kremasi hari ini
+  var tandaDuka = '', tandaKremasi = '';
+  var slide = [], urut = 0, penundaFade = null;
 
   function skala() {
     var w = window.innerWidth, h = window.innerHeight;
@@ -70,8 +92,8 @@
   }
 
   // Ukuran huruf seragam; nama panjang turun ke baris kedua, mengecil hanya jika tetap tidak muat
-  function paskan(sel, teks, bolehDua) {
-    var ukuran = TATA.huruf;
+  function paskan(sel, teks, bolehDua, hurufAwal) {
+    var ukuran = hurufAwal;
     sel.style.fontSize = ukuran + 'px';
     function lewat() { return teks.offsetWidth > sel.clientWidth || teks.offsetHeight > sel.clientHeight; }
     if (lewat() && bolehDua) {
@@ -81,31 +103,107 @@
     while (lewat() && ukuran > 22) sel.style.fontSize = (--ukuran) + 'px';
   }
 
-  function gambar() {
-    var n = TATA.baris.length;
-    var total = Math.max(1, Math.ceil(daftar.length / n));
-    if (halaman >= total) halaman = 0;
-    isi.innerHTML = '';
-    daftar.slice(halaman * n, halaman * n + n).forEach(function (d, i) {
-      Object.keys(TATA.kolom).forEach(function (k) {
+  // Satu halaman tabel: baris-baris data pada tata letak 'tata'
+  function gambarTabel(tata, baris) {
+    baris.forEach(function (d, i) {
+      Object.keys(tata.kolom).forEach(function (k) {
         var sel = document.createElement('div');
         var teks = document.createElement('span');
         sel.className = 'sel ' + k;
-        sel.style.left = TATA.kolom[k][0] + 'px';
-        sel.style.width = TATA.kolom[k][1] + 'px';
-        sel.style.top = TATA.baris[i] + 'px';
-        sel.style.height = TATA.tinggi + 'px';
-        teks.textContent = d[k];
+        sel.style.left = tata.kolom[k][0] + 'px';
+        sel.style.width = tata.kolom[k][1] + 'px';
+        sel.style.top = tata.baris[i] + 'px';
+        sel.style.height = tata.tinggi + 'px';
+        teks.textContent = d[k] === undefined ? '' : d[k];
         sel.appendChild(teks);
         isi.appendChild(sel);
-        paskan(sel, teks, k === 'nama');
+        paskan(sel, teks, k === 'nama', tata.huruf);
       });
     });
   }
 
-  function fadeGambar() {
+  // Tanggal hari ini pada halaman Kremasi, satu baris; mengecil bila tidak muat
+  function gambarTanggal(label) {
+    if (!label) return;
+    var c = TATA_K.tanggal;
+    var sel = document.createElement('div');
+    var teks = document.createElement('span');
+    sel.className = 'sel tanggal';
+    sel.style.left = c.left + 'px';
+    sel.style.top = c.top + 'px';
+    sel.style.width = c.width + 'px';
+    sel.style.height = c.height + 'px';
+    sel.style.color = c.warna;
+    sel.style.justifyContent = c.rata;
+    teks.textContent = label;
+    sel.appendChild(teks);
+    isi.appendChild(sel);
+    var ukuran = c.huruf;
+    sel.style.fontSize = ukuran + 'px';
+    while (teks.offsetWidth > sel.clientWidth && ukuran > 22) sel.style.fontSize = (--ukuran) + 'px';
+  }
+
+  function gambarSlide(s) {
+    isi.innerHTML = '';
+    if (!s) return;
+    if (s.jenis === 'kremasi') {
+      gambarTanggal(kremasi.label);
+      gambarTabel(TATA_K, s.baris);
+    } else {
+      gambarTabel(TATA, s.baris);
+    }
+  }
+
+  // Bagi daftar ke halaman berisi paling banyak n baris; selalu ada minimal satu halaman (boleh kosong)
+  function bagiHalaman(data, n) {
+    var hasil = [];
+    for (var i = 0; i < data.length; i += n) hasil.push(data.slice(i, i + n));
+    if (!hasil.length) hasil.push([]);
+    return hasil;
+  }
+
+  // Urutan putaran:
+  //  - TV biasa: Ruang Duka (selalu ada, kosong pun tetap diputar), lalu Kremasi bila ada jadwal hari ini
+  //  - TV 8 (&screen=kremasi): hanya Kremasi; kosong = desain kosong
+  function susunSlide() {
+    var s = [];
+    if (!KREMASI_SAJA) {
+      bagiHalaman(daftar, TATA.baris.length).forEach(function (h) { s.push({ jenis: 'duka', baris: h }); });
+    }
+    if (KREMASI_SAJA || kremasi.daftar.length > 0) {
+      bagiHalaman(kremasi.daftar, TATA_K.baris.length).forEach(function (h) { s.push({ jenis: 'kremasi', baris: h }); });
+    }
+    return s;
+  }
+
+  function pasangLatar(jenis) {
+    latarDuka.style.opacity = jenis === 'duka' ? 1 : 0;
+    latarKremasi.style.opacity = jenis === 'kremasi' ? 1 : 0;
+  }
+
+  // Tampilkan slide[urut]. Dengan fade: isi dan latar memudar bersamaan, isi baru muncul setelahnya
+  function tampil(denganFade) {
+    var s = slide[urut];
+    if (penundaFade) { clearTimeout(penundaFade); penundaFade = null; }
+    if (!denganFade) {
+      if (s) pasangLatar(s.jenis);
+      gambarSlide(s);
+      isi.style.opacity = 1;
+      return;
+    }
     isi.style.opacity = 0;
-    setTimeout(function () { gambar(); isi.style.opacity = 1; }, 800);
+    if (s) pasangLatar(s.jenis);
+    penundaFade = setTimeout(function () {
+      penundaFade = null;
+      gambarSlide(slide[urut]);
+      isi.style.opacity = 1;
+    }, 800);
+  }
+
+  function perbaruiSlide() {
+    slide = susunSlide();
+    if (urut >= slide.length) urut = 0;
+    tampil(true);
   }
 
   // Ambil data dari GAS lewat JSONP (<script>), tanpa masalah lintas domain
@@ -131,27 +229,37 @@
 
   function muatData() {
     ambilJsonp(function (hasil) {
-      if (!hasil || !hasil.daftar) return;
-      var baru = JSON.stringify(hasil.daftar);
-      if (baru === tanda) return;
-      tanda = baru;
-      daftar = hasil.daftar;
-      halaman = 0;
-      fadeGambar();
+      if (!hasil) return;
+      var berubah = false;
+      if (hasil.daftar) {
+        var baruDuka = JSON.stringify(hasil.daftar);
+        if (baruDuka !== tandaDuka) { tandaDuka = baruDuka; daftar = hasil.daftar; berubah = true; }
+      }
+      // kremasi bernilai null bila GAS gagal membaca sheet: pakai data terakhir
+      if (hasil.kremasi && hasil.kremasi.daftar) {
+        var baruKremasi = JSON.stringify(hasil.kremasi);
+        if (baruKremasi !== tandaKremasi) { tandaKremasi = baruKremasi; kremasi = hasil.kremasi; berubah = true; }
+      }
+      if (berubah) perbaruiSlide();
     });
   }
 
   skala();
   window.addEventListener('resize', skala);
-  document.getElementById('latar').src = 'memorial_bg_' + MODE + '.jpg';
+  if (!KREMASI_SAJA) latarDuka.src = 'memorial_bg_' + MODE + '.jpg';
+  latarKremasi.src = 'memorial_kremasi_' + MODE + '.jpg';
+  slide = susunSlide();
+  tampil(false);
   muatData();
   setInterval(muatData, 60000);
+  // Ganti halaman tiap 10 detik bila ada lebih dari satu (Ruang Duka -> Kremasi -> ulang)
   setInterval(function () {
-    if (daftar.length > TATA.baris.length) { halaman++; fadeGambar(); }
+    if (slide.length > 1) { urut = (urut + 1) % slide.length; tampil(true); }
   }, 10000);
   // Ukur ulang setelah font selesai dimuat
-  if (document.fonts) document.fonts.ready.then(gambar);
-  setTimeout(gambar, 3000);
+  function gambarUlang() { if (!penundaFade) tampil(false); }
+  if (document.fonts) document.fonts.ready.then(gambarUlang);
+  setTimeout(gambarUlang, 3000);
 </script>
 </body>
 </html>
