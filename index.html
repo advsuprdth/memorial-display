@@ -262,8 +262,22 @@
     });
   }
 
-  skala();
-  window.addEventListener('resize', skala);
+  // Skala dihitung ulang bila ukuran jendela berubah. Tidak hanya mengandalkan event 'resize':
+  // di dalam iframe (mis. di portal), event itu bisa terlewat/terlambat sehingga tampilan terpotong.
+  var ukuranW = 0, ukuranH = 0;
+  function cekUkuran() {
+    var w = window.innerWidth, h = window.innerHeight;
+    if (w < 50 || h < 50) return;                    // iframe belum punya ukuran sebenarnya
+    if (w === ukuranW && h === ukuranH) return;
+    ukuranW = w; ukuranH = h;
+    skala();
+  }
+  cekUkuran();
+  window.addEventListener('resize', cekUkuran);
+  window.addEventListener('load', cekUkuran);
+  window.addEventListener('pageshow', cekUkuran);
+  document.addEventListener('visibilitychange', cekUkuran);
+  setInterval(cekUkuran, 1000);
   if (!DFU_SAJA) latarDuka.src = 'memorial_bg_' + MODE + '.jpg';
   latarDfu.src = 'memorial_digifloraukrida_' + MODE + '.jpg';
   slide = susunSlide();
