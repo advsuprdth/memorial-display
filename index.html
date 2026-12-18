@@ -17,7 +17,7 @@
          font-variant-numeric: lining-nums; font-feature-settings: 'lnum'; font-weight: 700; line-height: 1.05; }
   .sel span { white-space: nowrap; }
   .sel.nama { justify-content: flex-start; }
-  .sel.dua span { white-space: pre; }
+  .sel.nama span { white-space: normal; display: block; width: 100%; text-align: left; }
 </style>
 </head>
 <body>
@@ -91,34 +91,25 @@
       (MODE === 'potret' && !PUTAR) ? ((h - TATA.h * s) / 2 + 184 * s) + 'px' : '0';
   }
 
-  // Memecah nama menjadi TEPAT 2 baris yang seimbang.
-  // Bila ada tanda kurung dan pecahan sebelum "(" tidak terlalu timpang, pecah di situ.
-  function pecahDua(nama) {
-    var kata = nama.split(' ');
-    if (kata.length < 2) return nama;
-    var terbaik = -1, panjangTerbaik = 1e9;
-    var idxKurung = -1, panjangKurung = 1e9;
-    for (var k = 1; k < kata.length; k++) {
-      var a = kata.slice(0, k).join(' ').length;
-      var b = kata.slice(k).join(' ').length;
-      var maks = Math.max(a, b);
-      if (maks < panjangTerbaik) { panjangTerbaik = maks; terbaik = k; }
-      if (kata[k].charAt(0) === '(') { idxKurung = k; panjangKurung = maks; }
-    }
-    var pilih = (idxKurung > 0 && panjangKurung <= panjangTerbaik * 1.3) ? idxKurung : terbaik;
-    return kata.slice(0, pilih).join(' ') + '\n' + kata.slice(pilih).join(' ');
-  }
-
-  // Ukuran huruf seragam; nama panjang jadi maksimal 2 baris, mengecil hanya jika tetap tidak muat
+  // Kolom nama: baris pertama diisi penuh dulu, baru turun ke baris kedua (maks. 2 baris).
+  // Bila lebih dari 2 baris, ukuran huruf dikecilkan sampai muat.
+  // Kolom lain: satu baris, mengecil bila tidak muat.
   function paskan(sel, teks, bolehDua, hurufAwal) {
     var ukuran = hurufAwal;
-    sel.style.fontSize = ukuran + 'px';
-    function lewat() { return teks.offsetWidth > sel.clientWidth || teks.offsetHeight > sel.clientHeight; }
-    if (lewat() && bolehDua) {
-      sel.className += ' dua';
-      teks.textContent = pecahDua(teks.textContent);
+    var LH = 1.15;   // tinggi baris; sedikit lebih longgar agar huruf Mandarin tidak terpotong
+    function atur() {
+      sel.style.fontSize = ukuran + 'px';
+      if (bolehDua) teks.style.lineHeight = LH;
     }
-    while (lewat() && ukuran > 22) sel.style.fontSize = (--ukuran) + 'px';
+    function lewat() {
+      if (bolehDua) {
+        var baris = Math.round(teks.offsetHeight / (ukuran * LH));
+        return baris > 2 || teks.scrollWidth > sel.clientWidth || teks.offsetHeight > sel.clientHeight;
+      }
+      return teks.offsetWidth > sel.clientWidth || teks.offsetHeight > sel.clientHeight;
+    }
+    atur();
+    while (lewat() && ukuran > 22) { ukuran--; atur(); }
   }
 
   // Satu halaman tabel: baris-baris data pada tata letak 'tata'
